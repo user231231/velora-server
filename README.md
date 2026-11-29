@@ -25,6 +25,14 @@ Ohne Docker (Node.js 18 oder neuer): `node server.js` (Port per `PORT` (Standard
 - Die Karte der Weboberfläche lädt Kacheln und das MapLibre-Skript aus dem Internet.
 - Update: `git pull` und `docker compose up -d --build`. Die Daten im Ordner `data/` bleiben erhalten.
 
+## App-Update über GitHub
+
+Die App kann sich selbst aktualisieren. Der Server holt dafür die neueste APK aus den GitHub-Releases des (privaten) Repos `user231231/velora-app` und reicht sie an die App weiter; das Token liegt nur auf dem Server.
+
+1. GitHub: Einstellungen → Developer settings → Fine-grained personal access token. Nur das Repo `velora-app`, Berechtigung „Contents: Read-only“.
+2. Auf dem NAS neben der `docker-compose.yml` eine Datei `.env` mit `GITHUB_TOKEN=<token>` anlegen, dann `docker compose up -d --build`.
+3. Endpunkte: `GET /api/app/latest` (Build-Nummer, Größe) und `GET /api/app/apk` (Datei, wird einmal geladen und unter `data/app/` zwischengespeichert).
+
 ## Workout-Kategorien
 
 Die Weboberfläche zeigt Workouts als Kategorie-Kacheln (Favoriten, Dauer, Art des Trainings). Eigene Kategorien lassen sich anlegen, umbenennen, löschen und Workouts manuell zuordnen. API: `GET/POST /api/categories`, `PUT/DELETE /api/categories/:id` (Körper `{name, workoutIds}`), gespeichert in `data/categories.json`.

@@ -8,6 +8,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { builtInWorkouts, exampleRoutes, EXAMPLE_FOLDER } = require('./seed');
 const { fitToWorkout, FitError } = require('./fit');
+const { createUpdater } = require('./appupdate');
 const { DURATION_CATS, TYPE_CATS, TYPE_IDS, DURATION_IDS, durationCat, autoType } = require('./classify');
 
 const MAX_BODY = 40 * 1024 * 1024;
@@ -65,7 +66,7 @@ function parseGpx(text) {
   return { lat, lon, ele };
 }
 
-function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
+function createApp({ dataDir, webDir, brouterUrl, seedExamples = true, github = {} }) {
   const dirs = {
     routes: path.join(dataDir, 'routes'),
     rides: path.join(dataDir, 'rides'),
@@ -203,6 +204,31 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
   };
 
   route('GET', '/api/health', () => ({ ok: true }));
+
+  // App-Update aus GitHub-Releases (nur mit GITHUB_TOKEN)
+  const updater = createUpdater({
+    dataDir,
+    token: github.token,
+    repo: github.repo || 'user231231/velora-app',
+    api: github.api,
+    fetchImpl: github.fetch,
+  });
+  route('GET', '/api/app/latest', async () => {
+    if (!updater.configured) return { configured: false };
+    try {
+      const i = await updater.latest(true);
+      return i ? { configured: true, build: i.build, name: i.name, size: i.size, publishedAt: i.publishedAt } : { configured: true, build: null };
+    } catch (e) {
+      throw new HttpError(502, `GitHub nicht erreichbar: ${e.message}`);
+    }
+  });
+  route('GET', '/api/app/apk', async () => {
+    if (!updater.configured) throw new HttpError(404, 'Kein GITHUB_TOKEN am Server gesetzt');
+    let a;
+    try { a = await updater.apk(); } catch (e) { throw new HttpError(502, e.message); }
+    if (!a) throw new HttpError(404, 'Kein Release mit APK gefunden');
+    return { file: a.file, size: a.size, type: 'application/vnd.android.package-archive', filename: `velora-${a.build}.apk` };
+  });
 
   // Nutzer
   route('GET', '/api/users', () => users().map(({ favorites, ...u }) => u));
@@ -841,6 +867,10 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
         }
       }
       const out = await r.handler({ params, query: url.searchParams, body, rawBody });
+      if (out && out.file) {
+        res.writeHead(200, { 'Content-Type': out.type, 'Content-Length': out.size, 'Content-Disposition': `attachment; filename="${out.filename}"` });
+        return fs.createReadStream(out.file).pipe(res);
+      }
       if (out && out.raw !== undefined) {
         const headers = { 'Content-Type': out.type };
         if (out.filename) headers['Content-Disposition'] = `attachment; filename="${out.filename}"`;
@@ -866,6 +896,7 @@ if (require.main === module) {
     dataDir: process.env.DATA_DIR || path.join(__dirname, 'data'),
     webDir: path.join(__dirname, 'web'),
     brouterUrl: process.env.BROUTER_URL || 'https://brouter.de/brouter',
+    github: { token: process.env.GITHUB_TOKEN, repo: process.env.GITHUB_REPO },
   });
   server.listen(port, '0.0.0.0', () => console.log(`Velora-Server läuft auf Port ${port}`));
 }
