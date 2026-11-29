@@ -14,6 +14,8 @@ const TYPE_CATS = [
   { id: 'sweetspot', title: 'Tempo & Sweet Spot', badge: 'TEMPO & SWEET SPOT', color: '#00be55', kind: 'type' },
   { id: 'threshold', title: 'Schwelle', badge: 'SCHWELLE', color: '#f9c600', kind: 'type' },
   { id: 'vo2', title: 'VO2max & Sprint', badge: 'VO2MAX & SPRINT', color: '#e41f1f', kind: 'type' },
+  // Nur manuell: wird nie automatisch vergeben, und diese Workouts erscheinen in keiner Dauer-Kategorie.
+  { id: 'other', title: 'Sonstige Workouts', badge: 'SONSTIGE', color: '#6b6e7e', kind: 'type' },
 ];
 const TYPE_IDS = new Set(TYPE_CATS.map((c) => c.id));
 const DURATION_IDS = new Set(DURATION_CATS.map((c) => c.id));

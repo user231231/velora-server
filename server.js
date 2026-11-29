@@ -152,7 +152,8 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
   const decorate = (w) => {
     const { typeOverride, ...rest } = w;
     const auto = autoType(w.steps);
-    return { ...rest, type: typeOverride || auto, autoType: auto, pinned: !!typeOverride, durationCat: durationCat(w.steps) };
+    const type = typeOverride || auto;
+    return { ...rest, type, autoType: auto, pinned: !!typeOverride, durationCat: type === 'other' ? null : durationCat(w.steps) };
   };
   // Inhalt eines Workouts ohne Namen: gleiche Abschnitte = gleiches Training.
   const contentKey = (steps) => JSON.stringify(steps.map((s) => [s.s, Math.round(s.a * 10) / 10, Math.round(s.b * 10) / 10]));
@@ -268,7 +269,7 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
   route('GET', '/api/workouts', () => workouts().map(decorate));
   route('POST', '/api/workouts', ({ body }) => {
     const list = workouts();
-    const w = cleanWorkout(body, newId('w'), false);
+    const w = cleanWorkout(body, newId('w'), false, undefined, body && body.type);
     list.push(w);
     writeJson(file('workouts.json'), list);
     return decorate(w);

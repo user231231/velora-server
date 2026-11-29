@@ -494,6 +494,7 @@ function renderEditor() {
   $('#cancelW').onclick = () => { state.editor = null; render(); };
   $('#saveW').onclick = guard(async () => {
     const body = { name: ed.name, description: ed.description, steps: ed.steps };
+    if (!ed.id && state.wcat === 'other') body.type = 'other'; // neu angelegt in „Sonstige Workouts“: dort festlegen
     const saved = ed.id ? await api('PUT', `/api/workouts/${encodeURIComponent(ed.id)}`, body) : await api('POST', '/api/workouts', body);
     state.workouts = await api('GET', '/api/workouts');
     state.selWorkout = saved.id; state.editor = null; toast('Workout gespeichert'); render();

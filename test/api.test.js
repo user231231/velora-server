@@ -373,3 +373,21 @@ test('FIT-Import in eine Trainingsart legt sie fest, auch bei Duplikaten', async
   const e = (await call('PUT', `/api/workouts/${a.id}`, { name: 'Neu', description: '', steps: a.steps })).data;
   assert.equal(e.pinned, true);
 });
+
+test('Sonstige Workouts: nur manuell, in keiner Dauer-Kategorie', async () => {
+  const body = { name: 'Frei', description: '', steps: [{ s: 600, a: 50, b: 60, l: '' }] };
+  const auto = (await call('POST', '/api/workouts', body)).data;
+  assert.equal(auto.pinned, false);
+  assert.ok(auto.durationCat);
+  assert.notEqual(auto.type, 'other');
+  const own = (await call('POST', '/api/workouts', { ...body, name: 'Sonst', type: 'other' })).data;
+  assert.equal(own.type, 'other');
+  assert.equal(own.pinned, true);
+  assert.equal(own.durationCat, null);
+  const imp = (await call('POST', '/api/workouts/import-fit?ftp=250&name=s.fit&category=other', fitWorkout([{ dt: 0, dv: 321000, tt: 4, lo: 50, hi: 70, int: 0 }], 'Sonst2'))).data;
+  assert.equal(imp.type, 'other');
+  assert.equal(imp.durationCat, null);
+  assert.equal((await call('PUT', `/api/workouts/${auto.id}/type`, { type: 'other' })).data.type, 'other');
+  assert.equal((await call('PUT', `/api/workouts/${auto.id}/type`, { type: null })).data.type, auto.autoType);
+  assert.ok((await call('GET', '/api/workout-categories')).data.some((c) => c.id === 'other'));
+});
