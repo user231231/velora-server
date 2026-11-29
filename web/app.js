@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 const state = {
-  users: [], user: null, workouts: [], routes: [], cats: [], wcats: [], wcat: null, selMode: false, selIds: new Set(),
+  users: [], user: null, workouts: [], routes: [], cats: [], wcats: [], wcat: null, plans: [], progress: { active: null, done: {} }, selPlan: null, planEd: null, planImp: null, selMode: false, selIds: new Set(),
   tab: 'workouts', folders: [], selWorkout: null, selRoute: null, onlyFavs: false,
   editor: null, planner: null, map: null,
 };
@@ -176,10 +176,12 @@ async function loadAll() {
   const saved = localStorage.getItem('rtUser');
   const id = state.users.find((u) => u.id === saved)?.id || state.users[0].id;
   await selectUser(id, false);
+  state.plans = await api('GET', '/api/plans');
   [state.workouts, state.routes, state.folders, state.cats, state.wcats] = await Promise.all([api('GET', '/api/workouts'), api('GET', '/api/routes'), api('GET', '/api/folders'), api('GET', '/api/categories'), api('GET', '/api/workout-categories')]);
 }
 async function selectUser(id, rerender = true) {
   state.user = await api('GET', `/api/users/${encodeURIComponent(id)}`);
+  state.progress = await api('GET', `/api/users/${encodeURIComponent(id)}/plan-progress`);
   localStorage.setItem('rtUser', id);
   renderUserSelect();
   if (rerender) render();
@@ -761,16 +763,215 @@ function renderProfile() {
   });
 }
 
+// ---------- Trainingspläne ----------
+const pUser = () => encodeURIComponent(state.user.id);
+const planDone = (pl) => new Set(state.progress.done[pl.id] || []);
+const wById = (id) => state.workouts.find((w) => w.id === id);
+async function reloadPlans() {
+  state.plans = await api('GET', '/api/plans');
+  state.progress = await api('GET', `/api/users/${pUser()}/plan-progress`);
+}
+
+function renderPlans() {
+  if (state.planImp) return renderPlanImport();
+  if (state.planEd) return renderPlanEditor();
+  const pl = state.plans.find((x) => x.id === state.selPlan);
+  if (pl) return renderPlanDetail(pl);
+  state.selPlan = null;
+  $('#view').innerHTML = `
+    <div class="row"><h2 style="margin:0;flex:1">Trainingspläne</h2>
+      <button class="primary" id="newP">+ Neuer Plan</button>
+      <button class="ghost" id="impP">Aus Textliste importieren</button></div>
+    ${state.plans.length ? `<div class="tiles">${state.plans.map((p) => {
+      const done = planDone(p).size;
+      const active = state.progress.active === p.id;
+      return `<div class="tile" data-plan="${esc(p.id)}">
+        <div class="tb" style="background:${active ? '#2979ff' : '#6b6e7e'}"><span style="font-size:20px">${esc(p.name)}</span></div>
+        <div class="tt"><b>${p.entries.length} Workouts · ${fmtDur(p.seconds)}</b>
+          <span>${done} von ${p.entries.length} erledigt${active ? ' · aktiv' : ''}</span></div></div>`;
+    }).join('')}</div>` : '<div class="card muted">Noch keine Pläne. Lege einen an oder importiere eine Textliste.</div>'}`;
+  document.querySelectorAll('[data-plan]').forEach((t) => (t.onclick = () => { state.selPlan = t.dataset.plan; render(); }));
+  $('#newP').onclick = () => { state.planEd = { id: null, name: 'Neuer Plan', description: '', entries: [] }; render(); };
+  $('#impP').onclick = () => { state.planImp = { text: '', name: '', rows: null }; render(); };
+}
+
+function renderPlanDetail(pl) {
+  const done = planDone(pl);
+  const active = state.progress.active === pl.id;
+  const next = pl.entries.find((e) => !done.has(e.id) && !e.missing);
+  let lastSection = null;
+  const rows = pl.entries.map((e, i) => {
+    const w = wById(e.workoutId);
+    const head = e.section && e.section !== lastSection ? `<div class="muted" style="margin:14px 0 4px;font-weight:700">${esc(e.section)}</div>` : '';
+    lastSection = e.section || lastSection;
+    return `${head}<label class="item ${next && next.id === e.id ? 'sel' : ''}">
+      <input type="checkbox" data-done="${esc(e.id)}" ${done.has(e.id) ? 'checked' : ''} ${e.missing ? 'disabled' : ''}>
+      <div class="t"><b>${i + 1}. ${e.missing ? '<span style="color:#ff6b6b">Workout fehlt</span>' : esc(w.name)}</b>
+        <span>${e.missing ? '' : fmtDur(totalSec(w.steps))}${e.note ? ` · ${esc(e.note)}` : ''}</span></div></label>`;
+  }).join('');
+  $('#view').innerHTML = `<div class="card">
+    <div class="row"><button class="ghost" id="backP">← Pläne</button><h2 style="margin:0;flex:1">${esc(pl.name)}</h2>
+      <button class="${active ? 'ghost' : 'primary'}" id="actP">${active ? 'Aktiver Plan ✓ (abwählen)' : 'Als aktiven Plan setzen'}</button></div>
+    ${pl.description ? `<p class="muted">${esc(pl.description)}</p>` : ''}
+    <div class="row"><span class="chip">${pl.entries.length} Workouts</span><span class="chip">${fmtDur(pl.seconds)}</span>
+      <span class="chip">${done.size} von ${pl.entries.length} erledigt (${esc(state.user.name)})</span>
+      <button class="small" id="resetP">Fortschritt zurücksetzen</button>
+      <button class="small" id="editP">Bearbeiten</button><button class="small danger" id="delP">Löschen</button></div>
+    <div class="asglist">${rows}</div></div>`;
+  $('#backP').onclick = () => { state.selPlan = null; render(); };
+  $('#actP').onclick = guard(async () => {
+    state.progress = await api('PUT', `/api/users/${pUser()}/active-plan`, { planId: active ? null : pl.id });
+    render();
+  });
+  $('#resetP').onclick = guard(async () => {
+    if (!confirm(`Fortschritt von ${state.user.name} in diesem Plan zurücksetzen?`)) return;
+    state.progress = await api('DELETE', `/api/users/${pUser()}/plan-progress/${encodeURIComponent(pl.id)}`);
+    render();
+  });
+  document.querySelectorAll('[data-done]').forEach((cb) => (cb.onchange = guard(async () => {
+    state.progress = await api('PUT', `/api/users/${pUser()}/plan-progress/${encodeURIComponent(pl.id)}/${encodeURIComponent(cb.dataset.done)}`, { done: cb.checked });
+    render();
+  })));
+  $('#editP').onclick = () => { state.planEd = JSON.parse(JSON.stringify({ id: pl.id, name: pl.name, description: pl.description, entries: pl.entries })); render(); };
+  $('#delP').onclick = guard(async () => {
+    if (!confirm(`Plan „${pl.name}“ für alle Nutzer löschen? Die Workouts bleiben erhalten.`)) return;
+    await api('DELETE', `/api/plans/${encodeURIComponent(pl.id)}`);
+    state.selPlan = null; await reloadPlans(); render();
+  });
+}
+
+function renderPlanEditor() {
+  const ed = state.planEd;
+  const opts = state.workouts.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const rows = ed.entries.map((e, i) => {
+    const w = wById(e.workoutId);
+    return `<div class="row prow" data-i="${i}">
+      <span style="width:28px">${i + 1}.</span>
+      <b style="flex:1;min-width:160px">${w ? esc(w.name) : '<span style="color:#ff6b6b">Workout fehlt</span>'}</b>
+      <input class="pSec" placeholder="Abschnitt (z. B. Woche 1)" value="${esc(e.section || '')}" style="width:170px">
+      <input class="pNote" placeholder="Notiz" value="${esc(e.note || '')}" style="width:200px">
+      <button class="small" data-act="up" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="small" data-act="down" ${i === ed.entries.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="small danger" data-act="del">✕</button></div>`;
+  }).join('');
+  $('#view').innerHTML = `<div class="card">
+    <h2 style="margin-top:0">${ed.id ? 'Plan bearbeiten' : 'Neuer Plan'}</h2>
+    <div class="row"><input id="pName" value="${esc(ed.name)}" placeholder="Name" style="flex:1;min-width:200px"></div>
+    <div class="row"><input id="pDesc" value="${esc(ed.description || '')}" placeholder="Beschreibung (optional)" style="flex:1;min-width:200px"></div>
+    <h3>Abfolge</h3>${rows || '<div class="muted">Noch keine Workouts.</div>'}
+    <div class="row"><input id="pFilter" placeholder="Workout suchen …" style="width:200px">
+      <select id="pAdd" style="min-width:260px"></select><button class="ghost" id="pAddBtn">+ Hinzufügen</button></div>
+    <div class="row"><button class="primary" id="pSave">Speichern</button><button class="ghost" id="pCancel">Abbrechen</button></div></div>`;
+  const fill = () => {
+    const f = $('#pFilter').value.trim().toLowerCase();
+    $('#pAdd').innerHTML = opts.filter((w) => !f || w.name.toLowerCase().includes(f))
+      .map((w) => `<option value="${esc(w.id)}">${esc(w.name)} (${fmtDur(totalSec(w.steps))})</option>`).join('');
+  };
+  fill();
+  $('#pFilter').oninput = fill;
+  const sync = () => {
+    ed.name = $('#pName').value; ed.description = $('#pDesc').value;
+    document.querySelectorAll('.prow').forEach((r) => {
+      const e = ed.entries[+r.dataset.i];
+      e.section = r.querySelector('.pSec').value; e.note = r.querySelector('.pNote').value;
+    });
+  };
+  $('#pAddBtn').onclick = () => {
+    sync();
+    const id = $('#pAdd').value;
+    if (!id) return;
+    const prev = ed.entries.length ? ed.entries[ed.entries.length - 1].section : '';
+    ed.entries.push({ workoutId: id, note: '', section: prev || '' });
+    render();
+  };
+  document.querySelectorAll('.prow [data-act]').forEach((b) => (b.onclick = () => {
+    sync();
+    const i = +b.closest('.prow').dataset.i;
+    if (b.dataset.act === 'del') ed.entries.splice(i, 1);
+    else { const j = b.dataset.act === 'up' ? i - 1 : i + 1; [ed.entries[i], ed.entries[j]] = [ed.entries[j], ed.entries[i]]; }
+    render();
+  }));
+  $('#pCancel').onclick = () => { state.planEd = null; render(); };
+  $('#pSave').onclick = guard(async () => {
+    sync();
+    const body = { name: ed.name, description: ed.description, entries: ed.entries.filter((e) => wById(e.workoutId)) };
+    const saved = ed.id ? await api('PUT', `/api/plans/${encodeURIComponent(ed.id)}`, body) : await api('POST', '/api/plans', body);
+    state.planEd = null; state.selPlan = saved.id; await reloadPlans(); toast('Plan gespeichert'); render();
+  });
+}
+
+const PLAN_FORMAT_HELP = `Pro Zeile ein Workout, in der gewünschten Reihenfolge. Der Name muss zu einem vorhandenen Workout passen (Groß-/Kleinschreibung egal).
+Mit " | " kannst du eine Notiz anhängen. Zeilen mit # setzen einen Abschnitt (z. B. # Woche 1), Leerzeilen werden ignoriert.
+
+# Woche 1
+Anaerobic Capacity 1min
+Easy Spin | locker bleiben
+# Woche 2
+6x2 VO2 Max`;
+
+function renderPlanImport() {
+  const im = state.planImp;
+  const rows = im.rows;
+  const optsAll = state.workouts.slice().sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  $('#view').innerHTML = `<div class="card">
+    <h2 style="margin-top:0">Plan aus Textliste importieren</h2>
+    <pre class="muted" style="white-space:pre-wrap;font-size:13px">${esc(PLAN_FORMAT_HELP)}</pre>
+    <div class="row"><input id="iName" value="${esc(im.name)}" placeholder="Name des Plans" style="flex:1;min-width:200px">
+      <button class="ghost" id="iFile">Textdatei wählen</button><input type="file" id="iFileIn" accept=".txt,.csv,.md,text/plain" hidden></div>
+    <textarea id="iText" rows="10" style="width:100%" placeholder="Hier die Liste einfügen …">${esc(im.text)}</textarea>
+    <div class="row"><button class="primary" id="iCheck">Prüfen</button><button class="ghost" id="iCancel">Abbrechen</button></div>
+    ${rows ? `<h3>Vorschau</h3>
+      ${rows.some((r) => !r.workoutId && !r.skip) ? '<div class="muted">Zeilen ohne Treffer bitte zuordnen oder überspringen.</div>' : ''}
+      <div class="asglist">${rows.map((r, i) => `<div class="row" data-r="${i}">
+        <span style="width:28px">${i + 1}.</span>
+        <span style="flex:1;min-width:180px"><b>${esc(r.name)}</b>${r.section ? ` <span class="chip">${esc(r.section)}</span>` : ''}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</span>
+        <select class="rSel" ${r.skip ? 'disabled' : ''} style="min-width:240px">
+          <option value="">– kein Treffer –</option>
+          ${(r.match === 'none' ? optsAll : [...r.candidates.map((c) => wById(c.id)).filter(Boolean), ...optsAll.filter((w) => !r.candidates.some((c) => c.id === w.id))])
+            .map((w) => `<option value="${esc(w.id)}" ${w.id === r.workoutId ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
+        </select>
+        <span class="chip">${r.skip ? 'übersprungen' : r.match === 'exact' ? 'passt' : r.match === 'fuzzy' ? 'ähnlich' : r.match === 'ambiguous' ? 'mehrere' : 'kein Treffer'}</span>
+        <label><input type="checkbox" class="rSkip" ${r.skip ? 'checked' : ''}> überspringen</label></div>`).join('')}</div>
+      <div class="row"><button class="primary" id="iSave">Plan anlegen (${rows.filter((r) => r.workoutId && !r.skip).length} Workouts)</button></div>` : ''}</div>`;
+  const readTop = () => { im.name = $('#iName').value; im.text = $('#iText').value; };
+  $('#iCancel').onclick = () => { state.planImp = null; render(); };
+  $('#iFile').onclick = () => $('#iFileIn').click();
+  $('#iFileIn').onchange = guard(async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    readTop(); im.text = await f.text(); if (!im.name) im.name = f.name.replace(/\.[^.]+$/, ''); im.rows = null; render();
+  });
+  $('#iCheck').onclick = guard(async () => {
+    readTop();
+    if (!im.text.trim()) throw new Error('Bitte eine Liste einfügen');
+    im.rows = (await api('POST', '/api/plans/parse', { text: im.text })).entries;
+    render();
+  });
+  document.querySelectorAll('[data-r]').forEach((row) => {
+    const r = rows[+row.dataset.r];
+    row.querySelector('.rSel').onchange = (e) => { readTop(); r.workoutId = e.target.value || null; if (r.workoutId) r.match = r.match === 'none' ? 'fuzzy' : r.match; render(); };
+    row.querySelector('.rSkip').onchange = (e) => { readTop(); r.skip = e.target.checked; render(); };
+  });
+  if ($('#iSave')) $('#iSave').onclick = guard(async () => {
+    readTop();
+    const name = im.name.trim();
+    if (!name) throw new Error('Bitte einen Namen für den Plan eingeben');
+    const entries = rows.filter((r) => r.workoutId && !r.skip).map((r) => ({ workoutId: r.workoutId, note: r.note, section: r.section }));
+    if (!entries.length) throw new Error('Kein Workout zugeordnet');
+    const saved = await api('POST', '/api/plans', { name, description: '', entries });
+    state.planImp = null; state.selPlan = saved.id; await reloadPlans(); toast(`Plan mit ${entries.length} Workouts angelegt`); render();
+  });
+}
+
 // ---------- Steuerung ----------
 function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
   if (state.tab !== 'routes') destroyMap();
-  const fn = { workouts: renderWorkouts, routes: renderRoutes, rides: renderRides, profile: renderProfile }[state.tab];
+  const fn = { workouts: renderWorkouts, plans: renderPlans, routes: renderRoutes, rides: renderRides, profile: renderProfile }[state.tab];
   guard(async () => fn())();
 }
 
 async function init() {
-  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; state.editor = null; state.planner = null; render(); }));
+  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { state.tab = b.dataset.tab; state.editor = null; state.planner = null; state.selPlan = null; state.planEd = null; state.planImp = null; render(); }));
   $('#userSel').onchange = guard((e) => selectUser(e.target.value));
   $('#addUser').onclick = guard(async () => {
     const name = prompt('Name des neuen Nutzers'); if (!name) return;

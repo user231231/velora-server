@@ -34,3 +34,11 @@ Workouts und Kategorien lassen sich einzeln oder per Mehrfachauswahl löschen (`
 ## Einordnung der Workouts
 
 Die Regeln stehen allein in `classify.js`; Weboberfläche und App zeigen nur an. `GET /api/workout-categories` liefert Titel, Farben und Icon-Namen, `GET /api/workouts` je Workout `type` (wirksame Trainingsart), `autoType` (Regel), `pinned` (manuell festgelegt) und `durationCat`. Trainingsarten: Regeneration, Ausdauer, Tempo & Sweet Spot, Schwelle, VO2max & Sprint, jedes Workout hat genau eine. Dazu die rein manuelle Art "Sonstige Workouts" (other): wird nie automatisch vergeben, diese Workouts erscheinen in keiner Dauer-Kategorie. Sweet Spot und Schwelle brauchen zusammenhängende Blöcke (Sweet Spot 76 bis 97 % FTP, mindestens 6 Minuten am Stück, zusammen 12 Minuten; Schwelle 95 bis 106 % FTP, 5 Minuten am Stück, zusammen 10 Minuten). `PUT /api/workouts/:id/type` legt die Art manuell fest (`{type: null}` = automatisch). Ein FIT-Import mit `?category=<Trainingsart>` legt sie ebenfalls fest.
+
+## Trainingspläne
+
+Ein Plan ist eine geordnete Abfolge vorhandener Workouts (`plans.json`), für alle Nutzer sichtbar. Der Fortschritt (aktiver Plan, erledigte Einträge) gehört dem jeweiligen Nutzer (`planprogress.json`). Einträge haben eine feste ID, daher bleibt der Fortschritt beim Bearbeiten erhalten; wird ein Workout gelöscht, bleibt der Eintrag als „Workout fehlt“ stehen.
+
+API: `GET/POST /api/plans`, `PUT/DELETE /api/plans/:id` (Körper `{name, description, entries:[{workoutId, note, section}]}`), `POST /api/plans/parse` (Textliste → Vorschau mit Treffern), `GET /api/users/:id/plan-progress`, `PUT /api/users/:id/active-plan` (`{planId|null}`), `PUT /api/users/:id/plan-progress/:planId/:entryId` (`{done}`), `DELETE /api/users/:id/plan-progress/:planId`.
+
+Textformat für den Import: pro Zeile ein Workout-Name, optional ` | Notiz`; Zeilen mit `#` setzen einen Abschnitt (z. B. `# Woche 1`), Leerzeilen werden ignoriert. Die Weboberfläche zeigt vor dem Anlegen eine Vorschau, in der Zeilen ohne Treffer zugeordnet oder übersprungen werden können.

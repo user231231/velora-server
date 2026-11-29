@@ -391,3 +391,50 @@ test('Sonstige Workouts: nur manuell, in keiner Dauer-Kategorie', async () => {
   assert.equal((await call('PUT', `/api/workouts/${auto.id}/type`, { type: null })).data.type, auto.autoType);
   assert.ok((await call('GET', '/api/workout-categories')).data.some((c) => c.id === 'other'));
 });
+
+test('Trainingspläne: Textimport, Anlegen, Fortschritt je Nutzer', async () => {
+  const ws = (await call('GET', '/api/workouts')).data;
+  const a = ws[0], b = ws[1];
+  const txt = `# Woche 1\n${a.name}\n  ${b.name.toUpperCase()} | locker bleiben\n\nGibt es nicht xyz\n# Woche 2\n1. ${a.name}\n`;
+  const prev = (await call('POST', '/api/plans/parse', { text: txt })).data.entries;
+  assert.equal(prev.length, 4);
+  assert.equal(prev[0].section, 'Woche 1');
+  assert.equal(prev[0].workoutId, a.id);
+  assert.equal(prev[1].workoutId, b.id);
+  assert.equal(prev[1].note, 'locker bleiben');
+  assert.equal(prev[2].match, 'none');
+  assert.equal(prev[2].workoutId, null);
+  assert.equal(prev[3].section, 'Woche 2');
+  assert.equal(prev[3].workoutId, a.id);
+
+  assert.equal((await call('POST', '/api/plans', { name: 'Leer', entries: [] })).status, 400);
+  assert.equal((await call('POST', '/api/plans', { name: 'X', entries: [{ workoutId: 'gibtsnicht' }] })).status, 400);
+  const plan = (await call('POST', '/api/plans', { name: 'Aufbau', description: 'd', entries: [prev[0], prev[1], prev[3]] })).data;
+  assert.equal(plan.entries.length, 3);
+  assert.ok(plan.entries.every((e) => e.id && !e.missing));
+  assert.ok(plan.seconds > 0);
+  assert.equal((await call('GET', '/api/plans')).data.length, 1);
+
+  const users = (await call('GET', '/api/users')).data;
+  const u1 = users[0].id;
+  const u2 = (await call('POST', '/api/users', { name: 'Zweite' })).data.id;
+  assert.equal((await call('PUT', `/api/users/${u1}/active-plan`, { planId: plan.id })).data.active, plan.id);
+  const e0 = plan.entries[0].id;
+  assert.deepEqual((await call('PUT', `/api/users/${u1}/plan-progress/${plan.id}/${e0}`, { done: true })).data.done[plan.id], [e0]);
+  // anderer Nutzer hat eigenen Stand
+  assert.deepEqual((await call('GET', `/api/users/${u2}/plan-progress`)).data, { active: null, done: {} });
+  assert.deepEqual((await call('PUT', `/api/users/${u1}/plan-progress/${plan.id}/${e0}`, { done: false })).data.done[plan.id], []);
+  assert.equal((await call('PUT', `/api/users/${u1}/plan-progress/${plan.id}/nix`, { done: true })).status, 404);
+
+  // Bearbeiten behält Eintrags-IDs, Workout löschen markiert Eintrag als fehlend
+  const upd = (await call('PUT', `/api/plans/${plan.id}`, { name: 'Aufbau 2', description: '', entries: plan.entries })).data;
+  assert.deepEqual(upd.entries.map((e) => e.id), plan.entries.map((e) => e.id));
+  const own = (await call('POST', '/api/workouts', { name: 'Eigenes', description: '', steps: [{ s: 600, a: 60, b: 60, l: '' }] })).data;
+  const p2 = (await call('POST', '/api/plans', { name: 'Mit eigenem', entries: [{ workoutId: own.id }] })).data;
+  await call('DELETE', `/api/workouts/${own.id}`);
+  assert.equal((await call('GET', '/api/plans')).data.find((x) => x.id === p2.id).entries[0].missing, true);
+
+  assert.equal((await call('DELETE', `/api/plans/${plan.id}`)).status, 200);
+  assert.equal((await call('GET', `/api/users/${u1}/plan-progress`)).data.active, null);
+  assert.equal((await call('DELETE', `/api/plans/${plan.id}`)).status, 404);
+});

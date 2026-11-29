@@ -104,6 +104,8 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
   }));
   const workouts = () => readJson(file('workouts.json'), []);
   const categories = () => readJson(file('categories.json'), []);
+  const plans = () => readJson(file('plans.json'), []);
+  const progress = () => readJson(file('planprogress.json'), {});
 
   const findUser = (id) => {
     const list = users();
@@ -240,6 +242,8 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
     if (list.length <= 1) throw new HttpError(400, 'Der letzte Nutzer kann nicht gelöscht werden');
     writeJson(file('users.json'), list.filter((u) => u.id !== params.id));
     fs.rmSync(path.join(dirs.rides, params.id), { recursive: true, force: true });
+    const pr = progress();
+    if (pr[params.id]) { delete pr[params.id]; writeJson(file('planprogress.json'), pr); }
     return { ok: true };
   });
 
@@ -415,6 +419,152 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
   });
 
   // Strecken (gemeinsame Bibliothek)
+  // ---- Trainingspläne: geordnete Abfolge vorhandener Workouts, für alle sichtbar, Fortschritt je Nutzer ----
+  const normName = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const stripLead = (t) => normName(t).replace(/^(?:woche|tag|week|day)\s*\d+\s*[:\-–.]\s*/, '').replace(/^\d+\s*[.):\-–]\s*/, '').trim();
+  const matchWorkout = (rawName, list) => {
+    const n = normName(rawName);
+    const stripped = stripLead(rawName);
+    let hits = list.filter((w) => normName(w.name) === n);
+    if (!hits.length && stripped) hits = list.filter((w) => normName(w.name) === stripped);
+    if (hits.length) return { match: hits.length > 1 ? 'ambiguous' : 'exact', hits };
+    const key = stripped || n;
+    hits = key.length >= 3 ? list.filter((w) => normName(w.name).includes(key) || key.includes(normName(w.name))) : [];
+    if (hits.length === 1) return { match: 'fuzzy', hits };
+    if (hits.length > 1) return { match: 'ambiguous', hits };
+    const tokens = key.split(/[^a-zäöüß0-9]+/).filter((x) => x.length >= 3);
+    const cand = list.filter((w) => tokens.some((t) => normName(w.name).includes(t))).slice(0, 5);
+    return { match: 'none', hits: cand };
+  };
+  // Textliste -> Vorschau. Je Zeile ein Workout-Name, optional " | Notiz". "# Woche 1" setzt einen Abschnitt, Leerzeilen werden ignoriert.
+  route('POST', '/api/plans/parse', ({ body }) => {
+    const textIn = String((body && body.text) || '');
+    if (textIn.length > 200000) throw new HttpError(400, 'Text zu lang');
+    const list = workouts();
+    const entries = [];
+    let section = '';
+    for (const raw of textIn.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line.startsWith('#')) { section = line.replace(/^#+\s*/, '').slice(0, 60); continue; }
+      const [namePart, ...rest] = line.split(/\s+\|\s+/);
+      const name = namePart.trim();
+      const note = rest.join(' | ').trim().slice(0, 200);
+      const { match, hits } = matchWorkout(name, list);
+      const first = match === 'none' ? null : hits[0];
+      entries.push({
+        line, name, note, section, match,
+        workoutId: first ? first.id : null,
+        workoutName: first ? first.name : null,
+        candidates: hits.map((w) => ({ id: w.id, name: w.name })),
+      });
+      if (entries.length > 500) throw new HttpError(400, 'Zu viele Zeilen (höchstens 500)');
+    }
+    return { entries };
+  });
+  const cleanPlan = (body, id) => {
+    const name = text(body && body.name, 'Name', 80);
+    const known = new Set(workouts().map((w) => w.id));
+    if (!Array.isArray(body.entries) || !body.entries.length) throw new HttpError(400, 'Der Plan braucht mindestens ein Workout');
+    if (body.entries.length > 500) throw new HttpError(400, 'Zu viele Einträge (höchstens 500)');
+    const entries = body.entries.map((e) => {
+      if (!e || !known.has(e.workoutId)) throw new HttpError(400, 'Workout nicht gefunden');
+      return {
+        id: typeof e.id === 'string' && ID_RE.test(e.id) ? e.id : newId('e'),
+        workoutId: e.workoutId,
+        note: String(e.note || '').slice(0, 200),
+        section: String(e.section || '').slice(0, 60),
+      };
+    });
+    return { id, name, description: String(body.description || '').slice(0, 500), entries };
+  };
+  const planView = (pl) => {
+    const byId = new Map(workouts().map((w) => [w.id, w]));
+    let seconds = 0;
+    const entries = pl.entries.map((e) => {
+      const w = byId.get(e.workoutId);
+      if (w) seconds += w.steps.reduce((a, x) => a + x.s, 0);
+      return { ...e, missing: !w };
+    });
+    return { ...pl, entries, seconds };
+  };
+  route('GET', '/api/plans', () => plans().map(planView));
+  route('POST', '/api/plans', ({ body }) => {
+    const list = plans();
+    const pl = cleanPlan(body, newId('p'));
+    list.push(pl);
+    writeJson(file('plans.json'), list);
+    return planView(pl);
+  });
+  route('PUT', '/api/plans/:id', ({ params, body }) => {
+    const list = plans();
+    const i = list.findIndex((x) => x.id === checkId(params.id));
+    if (i < 0) throw new HttpError(404, 'Plan nicht gefunden');
+    list[i] = cleanPlan(body, list[i].id);
+    writeJson(file('plans.json'), list);
+    return planView(list[i]);
+  });
+  route('DELETE', '/api/plans/:id', ({ params }) => {
+    const list = plans();
+    if (!list.some((x) => x.id === checkId(params.id))) throw new HttpError(404, 'Plan nicht gefunden');
+    writeJson(file('plans.json'), list.filter((x) => x.id !== params.id));
+    const pr = progress();
+    for (const u of Object.values(pr)) {
+      if (u.active === params.id) u.active = null;
+      delete (u.done || {})[params.id];
+    }
+    writeJson(file('planprogress.json'), pr);
+    return { ok: true };
+  });
+  // Fortschritt je Nutzer: aktiver Plan und erledigte Einträge
+  const userProgress = (uid) => {
+    const pr = progress();
+    const known = new Map(plans().map((x) => [x.id, new Set(x.entries.map((e) => e.id))]));
+    const mine = pr[uid] || { active: null, done: {} };
+    const done = {};
+    for (const [pid, ids] of Object.entries(mine.done || {})) {
+      if (known.has(pid)) done[pid] = ids.filter((x) => known.get(pid).has(x));
+    }
+    return { all: pr, active: known.has(mine.active) ? mine.active : null, done };
+  };
+  const saveProgress = (uid, active, done) => {
+    const pr = progress();
+    pr[uid] = { active, done };
+    writeJson(file('planprogress.json'), pr);
+  };
+  route('GET', '/api/users/:id/plan-progress', ({ params }) => {
+    findUser(checkId(params.id));
+    const { active, done } = userProgress(params.id);
+    return { active, done };
+  });
+  route('PUT', '/api/users/:id/active-plan', ({ params, body }) => {
+    findUser(checkId(params.id));
+    const pid = body && body.planId ? checkId(body.planId) : null;
+    if (pid && !plans().some((x) => x.id === pid)) throw new HttpError(404, 'Plan nicht gefunden');
+    const { done } = userProgress(params.id);
+    saveProgress(params.id, pid, done);
+    return { active: pid, done };
+  });
+  route('PUT', '/api/users/:id/plan-progress/:planId/:entryId', ({ params, body }) => {
+    findUser(checkId(params.id));
+    const pl = plans().find((x) => x.id === checkId(params.planId));
+    if (!pl) throw new HttpError(404, 'Plan nicht gefunden');
+    if (!pl.entries.some((e) => e.id === params.entryId)) throw new HttpError(404, 'Eintrag nicht gefunden');
+    const { active, done } = userProgress(params.id);
+    const set = new Set(done[pl.id] || []);
+    if (body && body.done === false) set.delete(params.entryId); else set.add(params.entryId);
+    done[pl.id] = [...set];
+    saveProgress(params.id, active, done);
+    return { active, done };
+  });
+  route('DELETE', '/api/users/:id/plan-progress/:planId', ({ params }) => {
+    findUser(checkId(params.id));
+    const { active, done } = userProgress(params.id);
+    delete done[checkId(params.planId)];
+    saveProgress(params.id, active, done);
+    return { active, done };
+  });
+
   route('GET', '/api/routes', () =>
     fs.readdirSync(dirs.routes)
       .filter((f) => f.endsWith('.json'))
