@@ -767,6 +767,29 @@ function renderProfile() {
 const pUser = () => encodeURIComponent(state.user.id);
 const planDone = (pl) => new Set(state.progress.done[pl.id] || []);
 const wById = (id) => state.workouts.find((w) => w.id === id);
+// Planangaben: Untertitel, Tags, Stufe, Wochen, Stunden pro Woche
+const fmtHours = (h) => String(h).replace('.', ',');
+function planChips(p) {
+  const meta = [];
+  if (p.level) meta.push(`<span class="lvl"></span>${esc(p.level)}`);
+  if (p.weeks) meta.push(`${p.weeks} ${p.weeks === 1 ? 'Woche' : 'Wochen'}`);
+  if (p.hoursPerWeek) meta.push(`${fmtHours(p.hoursPerWeek)} Std./Woche`);
+  return `${(p.tags || []).length ? `<div class="ptags">${p.tags.map((t) => `<span class="ptag">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${meta.length ? `<div class="pmeta">${meta.map((m) => `<span>${m}</span>`).join('')}</div>` : ''}`;
+}
+const metaInputs = (m) => `
+  <div class="row"><input id="mSub" value="${esc(m.subtitle || '')}" placeholder="Untertitel (z. B. The Perfect First Training Plan)" style="flex:1;min-width:200px"></div>
+  <div class="row"><input id="mTags" value="${esc((m.tags || []).join(', '))}" placeholder="Tags, durch Komma getrennt (z. B. Strength, Endurance)" style="flex:1;min-width:200px">
+    <input id="mLevel" value="${esc(m.level || '')}" placeholder="Stufe (z. B. Alle)" style="width:140px">
+    <input id="mWeeks" type="number" min="1" max="104" value="${m.weeks ?? ''}" placeholder="Wochen" style="width:100px">
+    <input id="mHours" value="${m.hoursPerWeek ?? ''}" placeholder="Std./Woche" style="width:110px"></div>`;
+const readMeta = () => ({
+  subtitle: $('#mSub').value.trim(),
+  tags: $('#mTags').value.split(/[,;]/).map((t) => t.trim()).filter(Boolean),
+  level: $('#mLevel').value.trim(),
+  weeks: $('#mWeeks').value.trim() ? Number($('#mWeeks').value) : null,
+  hoursPerWeek: $('#mHours').value.trim() ? Number($('#mHours').value.replace(',', '.')) : null,
+});
 async function reloadPlans() {
   state.plans = await api('GET', '/api/plans');
   state.progress = await api('GET', `/api/users/${pUser()}/plan-progress`);
@@ -786,13 +809,13 @@ function renderPlans() {
       const done = planDone(p).size;
       const active = state.progress.active === p.id;
       return `<div class="tile" data-plan="${esc(p.id)}">
-        <div class="tb" style="background:${active ? '#2979ff' : '#6b6e7e'}"><span style="font-size:20px">${esc(p.name)}</span></div>
-        <div class="tt"><b>${p.entries.length} Workouts · ${fmtDur(p.seconds)}</b>
+        <div class="tb pb" style="background:${active ? '#2979ff' : '#b08800'}"><span style="font-size:20px">${esc(p.name)}</span>${p.subtitle ? `<small>${esc(p.subtitle)}</small>` : ''}</div>
+        <div class="tt">${planChips(p)}<b>${p.entries.length} Workouts · ${fmtDur(p.seconds)}</b>
           <span>${done} von ${p.entries.length} erledigt${active ? ' · aktiv' : ''}</span></div></div>`;
     }).join('')}</div>` : '<div class="card muted">Noch keine Pläne. Lege einen an oder importiere eine Textliste.</div>'}`;
   document.querySelectorAll('[data-plan]').forEach((t) => (t.onclick = () => { state.selPlan = t.dataset.plan; render(); }));
-  $('#newP').onclick = () => { state.planEd = { id: null, name: 'Neuer Plan', description: '', entries: [] }; render(); };
-  $('#impP').onclick = () => { state.planImp = { text: '', name: '', desc: '', rows: null }; render(); };
+  $('#newP').onclick = () => { state.planEd = { id: null, name: 'Neuer Plan', subtitle: '', description: '', tags: [], level: '', weeks: null, hoursPerWeek: null, entries: [] }; render(); };
+  $('#impP').onclick = () => { state.planImp = { text: '', name: '', desc: '', subtitle: '', tags: [], level: '', weeks: null, hoursPerWeek: null, rows: null }; render(); };
 }
 
 function renderPlanDetail(pl) {
@@ -810,8 +833,10 @@ function renderPlanDetail(pl) {
         <span>${e.missing ? '' : fmtDur(totalSec(w.steps))}${e.note ? ` · ${esc(e.note)}` : ''}</span></div></label>`;
   }).join('');
   $('#view').innerHTML = `<div class="card">
-    <div class="row"><button class="ghost" id="backP">← Pläne</button><h2 style="margin:0;flex:1">${esc(pl.name)}</h2>
+    <div class="row"><button class="ghost" id="backP">← Pläne</button><span style="flex:1"></span>
       <button class="${active ? 'ghost' : 'primary'}" id="actP">${active ? 'Aktiver Plan ✓ (abwählen)' : 'Als aktiven Plan setzen'}</button></div>
+    <div class="phead"><h2>${esc(pl.name)}</h2>${pl.subtitle ? `<div class="psub">${esc(pl.subtitle)}</div>` : ''}</div>
+    ${planChips(pl)}
     ${pl.description ? `<p class="muted">${esc(pl.description)}</p>` : ''}
     <div class="row"><span class="chip">${pl.entries.length} Workouts</span><span class="chip">${fmtDur(pl.seconds)}</span>
       <span class="chip">${done.size} von ${pl.entries.length} erledigt (${esc(state.user.name)})</span>
@@ -832,7 +857,7 @@ function renderPlanDetail(pl) {
     state.progress = await api('PUT', `/api/users/${pUser()}/plan-progress/${encodeURIComponent(pl.id)}/${encodeURIComponent(cb.dataset.done)}`, { done: cb.checked });
     render();
   })));
-  $('#editP').onclick = () => { state.planEd = JSON.parse(JSON.stringify({ id: pl.id, name: pl.name, description: pl.description, entries: pl.entries })); render(); };
+  $('#editP').onclick = () => { state.planEd = JSON.parse(JSON.stringify({ id: pl.id, name: pl.name, subtitle: pl.subtitle, description: pl.description, tags: pl.tags, level: pl.level, weeks: pl.weeks, hoursPerWeek: pl.hoursPerWeek, entries: pl.entries })); render(); };
   $('#delP').onclick = guard(async () => {
     if (!confirm(`Plan „${pl.name}“ für alle Nutzer löschen? Die Workouts bleiben erhalten.`)) return;
     await api('DELETE', `/api/plans/${encodeURIComponent(pl.id)}`);
@@ -857,6 +882,7 @@ function renderPlanEditor() {
   $('#view').innerHTML = `<div class="card">
     <h2 style="margin-top:0">${ed.id ? 'Plan bearbeiten' : 'Neuer Plan'}</h2>
     <div class="row"><input id="pName" value="${esc(ed.name)}" placeholder="Name" style="flex:1;min-width:200px"></div>
+    ${metaInputs(ed)}
     <div class="row"><input id="pDesc" value="${esc(ed.description || '')}" placeholder="Beschreibung (optional)" style="flex:1;min-width:200px"></div>
     <h3>Abfolge</h3>${rows || '<div class="muted">Noch keine Workouts.</div>'}
     <div class="row"><input id="pFilter" placeholder="Workout suchen …" style="width:200px">
@@ -870,7 +896,7 @@ function renderPlanEditor() {
   fill();
   $('#pFilter').oninput = fill;
   const sync = () => {
-    ed.name = $('#pName').value; ed.description = $('#pDesc').value;
+    ed.name = $('#pName').value; ed.description = $('#pDesc').value; Object.assign(ed, readMeta());
     document.querySelectorAll('.prow').forEach((r) => {
       const e = ed.entries[+r.dataset.i];
       e.section = r.querySelector('.pSec').value; e.note = r.querySelector('.pNote').value;
@@ -894,17 +920,22 @@ function renderPlanEditor() {
   $('#pCancel').onclick = () => { state.planEd = null; render(); };
   $('#pSave').onclick = guard(async () => {
     sync();
-    const body = { name: ed.name, description: ed.description, entries: ed.entries.filter((e) => wById(e.workoutId)) };
+    const body = { name: ed.name, subtitle: ed.subtitle, description: ed.description, tags: ed.tags, level: ed.level, weeks: ed.weeks, hoursPerWeek: ed.hoursPerWeek, entries: ed.entries.filter((e) => wById(e.workoutId)) };
     const saved = ed.id ? await api('PUT', `/api/plans/${encodeURIComponent(ed.id)}`, body) : await api('POST', '/api/plans', body);
     state.planEd = null; state.selPlan = saved.id; await reloadPlans(); toast('Plan gespeichert'); render();
   });
 }
 
-const PLAN_FORMAT_HELP = `Optional am Anfang: "Name: …" und "Beschreibung: …" für den Plan.
+const PLAN_FORMAT_HELP = `Optional am Anfang Kopfzeilen für den Plan: Name, Untertitel, Beschreibung, Tags (mit Komma getrennt), Stufe, Wochen, Stunden pro Woche.
 Danach pro Zeile ein Workout, in der gewünschten Reihenfolge. Der Name muss zu einem vorhandenen Workout passen (Groß-/Kleinschreibung egal).
 Mit " | " kannst du eine Notiz anhängen. Zeilen mit # setzen einen Abschnitt (z. B. # Woche 1), Leerzeilen werden ignoriert.
 
-Name: Aufbau 4 Wochen
+Name: Fast Track Fitness
+Untertitel: The Perfect First Training Plan
+Tags: Strength, Endurance, Speed
+Stufe: Alle
+Wochen: 4
+Stunden pro Woche: 1
 Beschreibung: Zwei harte Einheiten pro Woche
 # Woche 1
 Anaerobic Capacity 1min
@@ -921,6 +952,7 @@ function renderPlanImport() {
     <pre class="muted" style="white-space:pre-wrap;font-size:13px">${esc(PLAN_FORMAT_HELP)}</pre>
     <div class="row"><input id="iName" value="${esc(im.name)}" placeholder="Name des Plans" style="flex:1;min-width:200px">
       <button class="ghost" id="iFile">Textdatei wählen</button><input type="file" id="iFileIn" accept=".txt,.csv,.md,text/plain" hidden></div>
+    ${metaInputs(im)}
     <div class="row"><input id="iDesc" value="${esc(im.desc || '')}" placeholder="Kurze Beschreibung (optional)" style="flex:1;min-width:200px"></div>
     <textarea id="iText" rows="10" style="width:100%" placeholder="Hier die Liste einfügen …">${esc(im.text)}</textarea>
     <div class="row"><button class="primary" id="iCheck">Prüfen</button><button class="ghost" id="iCancel">Abbrechen</button></div>
@@ -937,7 +969,7 @@ function renderPlanImport() {
         <span class="chip">${r.skip ? 'übersprungen' : r.match === 'exact' ? 'passt' : r.match === 'fuzzy' ? 'ähnlich' : r.match === 'ambiguous' ? 'mehrere' : 'kein Treffer'}</span>
         <label><input type="checkbox" class="rSkip" ${r.skip ? 'checked' : ''}> überspringen</label></div>`).join('')}</div>
       <div class="row"><button class="primary" id="iSave">Plan anlegen (${rows.filter((r) => r.workoutId && !r.skip).length} Workouts)</button></div>` : ''}</div>`;
-  const readTop = () => { im.name = $('#iName').value; im.desc = $('#iDesc').value; im.text = $('#iText').value; };
+  const readTop = () => { im.name = $('#iName').value; im.desc = $('#iDesc').value; im.text = $('#iText').value; Object.assign(im, readMeta()); };
   $('#iCancel').onclick = () => { state.planImp = null; render(); };
   $('#iFile').onclick = () => $('#iFileIn').click();
   $('#iFileIn').onchange = guard(async (e) => {
@@ -950,6 +982,10 @@ function renderPlanImport() {
     const parsed = await api('POST', '/api/plans/parse', { text: im.text });
     if (parsed.name) im.name = parsed.name; // Angaben aus der Datei haben Vorrang vor dem Dateinamen
     if (parsed.description) im.desc = parsed.description;
+    for (const k of ['subtitle', 'level']) if (parsed[k]) im[k] = parsed[k];
+    if (parsed.tags.length) im.tags = parsed.tags;
+    if (parsed.weeks) im.weeks = parsed.weeks;
+    if (parsed.hoursPerWeek) im.hoursPerWeek = parsed.hoursPerWeek;
     im.rows = parsed.entries;
     render();
   });
@@ -964,7 +1000,7 @@ function renderPlanImport() {
     if (!name) throw new Error('Bitte einen Namen für den Plan eingeben');
     const entries = rows.filter((r) => r.workoutId && !r.skip).map((r) => ({ workoutId: r.workoutId, note: r.note, section: r.section }));
     if (!entries.length) throw new Error('Kein Workout zugeordnet');
-    const saved = await api('POST', '/api/plans', { name, description: (im.desc || '').trim(), entries });
+    const saved = await api('POST', '/api/plans', { name, subtitle: im.subtitle, description: (im.desc || '').trim(), tags: im.tags, level: im.level, weeks: im.weeks, hoursPerWeek: im.hoursPerWeek, entries });
     state.planImp = null; state.selPlan = saved.id; await reloadPlans(); toast(`Plan mit ${entries.length} Workouts angelegt`); render();
   });
 }

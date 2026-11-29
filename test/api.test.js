@@ -396,7 +396,12 @@ test('Trainingspläne: Textimport, Anlegen, Fortschritt je Nutzer', async () => 
   const ws = (await call('GET', '/api/workouts')).data;
   const a = ws[0], b = ws[1];
   const txt = `# Woche 1\n${a.name}\n  ${b.name.toUpperCase()} | locker bleiben\n\nGibt es nicht xyz\n# Woche 2\n1. ${a.name}\n`;
-  const parsed = (await call('POST', '/api/plans/parse', { text: `Name: Mein Plan\nBeschreibung: Vier Wochen Aufbau\n${txt}` })).data;
+  const parsed = (await call('POST', '/api/plans/parse', { text: `Name: Mein Plan\nUntertitel: Der perfekte erste Plan\nBeschreibung: Vier Wochen Aufbau\nTags: Strength, Endurance; Speed, Strength\nStufe: Alle\nWochen: 4 Wochen\nStunden pro Woche: 1,5\n${txt}` })).data;
+  assert.equal(parsed.subtitle, 'Der perfekte erste Plan');
+  assert.deepEqual(parsed.tags, ['Strength', 'Endurance', 'Speed']);
+  assert.equal(parsed.level, 'Alle');
+  assert.equal(parsed.weeks, 4);
+  assert.equal(parsed.hoursPerWeek, 1.5);
   assert.equal(parsed.name, 'Mein Plan');
   assert.equal(parsed.description, 'Vier Wochen Aufbau');
   assert.equal(parsed.entries.length, 4);
@@ -413,7 +418,8 @@ test('Trainingspläne: Textimport, Anlegen, Fortschritt je Nutzer', async () => 
 
   assert.equal((await call('POST', '/api/plans', { name: 'Leer', entries: [] })).status, 400);
   assert.equal((await call('POST', '/api/plans', { name: 'X', entries: [{ workoutId: 'gibtsnicht' }] })).status, 400);
-  const plan = (await call('POST', '/api/plans', { name: 'Aufbau', description: 'd', entries: [prev[0], prev[1], prev[3]] })).data;
+  const plan = (await call('POST', '/api/plans', { name: 'Aufbau', subtitle: 'Untertitel', description: 'd', tags: ['A', 'A', 'B'], level: 'Alle', weeks: 4, hoursPerWeek: 1, entries: [prev[0], prev[1], prev[3]] })).data;
+  assert.deepEqual([plan.subtitle, plan.tags, plan.level, plan.weeks, plan.hoursPerWeek], ['Untertitel', ['A', 'B'], 'Alle', 4, 1]);
   assert.equal(plan.entries.length, 3);
   assert.ok(plan.entries.every((e) => e.id && !e.missing));
   assert.ok(plan.seconds > 0);

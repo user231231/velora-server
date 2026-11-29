@@ -436,6 +436,17 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
     const cand = list.filter((w) => tokens.some((t) => normName(w.name).includes(t))).slice(0, 5);
     return { match: 'none', hits: cand };
   };
+  const PLAN_HEAD_RE = /^(name|plan|untertitel|subtitle|beschreibung|description|tags|stufe|level|wochen|weeks|stunden pro woche|stunden\/woche|stunden|hours per week|hours\/week)\s*:\s*(.*)$/i;
+  const cleanTags = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((t) => String(t).trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+  // Zahl aus "4", "4 Wochen", "1,5 hours" -> Zahl im Bereich, sonst null
+  const cleanNum = (v, min, max, int) => {
+    const m = /-?\d+(?:[.,]\d+)?/.exec(String(v ?? ''));
+    if (!m) return null;
+    let n = Number(m[0].replace(',', '.'));
+    if (!Number.isFinite(n) || n < min || n > max) return null;
+    if (int) n = Math.round(n); else n = Math.round(n * 10) / 10;
+    return n;
+  };
   // Textliste -> Vorschau. Je Zeile ein Workout-Name, optional " | Notiz". "# Woche 1" setzt einen Abschnitt, Leerzeilen werden ignoriert.
   route('POST', '/api/plans/parse', ({ body }) => {
     const textIn = String((body && body.text) || '');
@@ -443,16 +454,22 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
     const list = workouts();
     const entries = [];
     let section = '';
-    let planName = '';
-    let planDesc = '';
+    const meta = { name: '', subtitle: '', description: '', tags: [], level: '', weeks: null, hoursPerWeek: null };
     for (const raw of textIn.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
       // Kopfzeilen vor dem ersten Workout: "Name: …" / "Beschreibung: …"
-      const head = !entries.length && /^(name|plan|beschreibung)\s*:\s*(.*)$/i.exec(line);
+      const head = !entries.length && PLAN_HEAD_RE.exec(line);
       if (head) {
-        if (head[1].toLowerCase() === 'beschreibung') planDesc = head[2].trim().slice(0, 500);
-        else planName = head[2].trim().slice(0, 80);
+        const key = head[1].toLowerCase().replace(/\s+/g, ' ');
+        const val = head[2].trim();
+        if (key === 'beschreibung' || key === 'description') meta.description = val.slice(0, 500);
+        else if (key === 'name' || key === 'plan') meta.name = val.slice(0, 80);
+        else if (key === 'untertitel' || key === 'subtitle') meta.subtitle = val.slice(0, 120);
+        else if (key === 'tags') meta.tags = cleanTags(val.split(/[,;]/));
+        else if (key === 'stufe' || key === 'level') meta.level = val.slice(0, 30);
+        else if (key === 'wochen' || key === 'weeks') meta.weeks = cleanNum(val, 1, 104, true);
+        else meta.hoursPerWeek = cleanNum(val, 0.1, 60, false);
         continue;
       }
       if (line.startsWith('#')) { section = line.replace(/^#+\s*/, '').slice(0, 60); continue; }
@@ -469,7 +486,7 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
       });
       if (entries.length > 500) throw new HttpError(400, 'Zu viele Zeilen (höchstens 500)');
     }
-    return { name: planName, description: planDesc, entries };
+    return { ...meta, entries };
   });
   const cleanPlan = (body, id) => {
     const name = text(body && body.name, 'Name', 80);
@@ -485,7 +502,17 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
         section: String(e.section || '').slice(0, 60),
       };
     });
-    return { id, name, description: String(body.description || '').slice(0, 500), entries };
+    return {
+      id,
+      name,
+      subtitle: String(body.subtitle || '').trim().slice(0, 120),
+      description: String(body.description || '').slice(0, 500),
+      tags: cleanTags(body.tags),
+      level: String(body.level || '').trim().slice(0, 30),
+      weeks: cleanNum(body.weeks, 1, 104, true),
+      hoursPerWeek: cleanNum(body.hoursPerWeek, 0.1, 60, false),
+      entries,
+    };
   };
   const planView = (pl) => {
     const byId = new Map(workouts().map((w) => [w.id, w]));
