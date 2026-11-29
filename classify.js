@@ -3,19 +3,19 @@
 // Grundlage sind Prozent-FTP-Werte, abgetastet im 5-Sekunden-Raster, in Reihenfolge der Abschnitte.
 
 const DURATION_CATS = [
-  { id: 'dur30', title: 'Unter 30 Minuten', badge: '30', color: '#0090d0', kind: 'duration' },
-  { id: 'dur60', title: '30 bis 60 Minuten', badge: '30–60', color: '#00be55', kind: 'duration' },
-  { id: 'dur90', title: '60 bis 90 Minuten', badge: '60–90', color: '#ff7f00', kind: 'duration' },
-  { id: 'dur90p', title: 'Über 90 Minuten', badge: '90+', color: '#ff5020', kind: 'duration' },
+  { id: 'dur30', icon: 'timer', title: 'Unter 30 Minuten', badge: '30', color: '#0090d0', kind: 'duration' },
+  { id: 'dur60', icon: 'timer', title: '30 bis 60 Minuten', badge: '30–60', color: '#00be55', kind: 'duration' },
+  { id: 'dur90', icon: 'timer', title: '60 bis 90 Minuten', badge: '60–90', color: '#ff7f00', kind: 'duration' },
+  { id: 'dur90p', icon: 'timer', title: 'Über 90 Minuten', badge: '90+', color: '#ff5020', kind: 'duration' },
 ];
 const TYPE_CATS = [
-  { id: 'recovery', title: 'Regeneration', badge: 'REGENERATION', color: '#8a88a8', kind: 'type' },
-  { id: 'endurance', title: 'Ausdauer', badge: 'AUSDAUER', color: '#0090d0', kind: 'type' },
-  { id: 'sweetspot', title: 'Tempo & Sweet Spot', badge: 'TEMPO & SWEET SPOT', color: '#00be55', kind: 'type' },
-  { id: 'threshold', title: 'Schwelle', badge: 'SCHWELLE', color: '#f9c600', kind: 'type' },
-  { id: 'vo2', title: 'VO2max & Sprint', badge: 'VO2MAX & SPRINT', color: '#e41f1f', kind: 'type' },
+  { id: 'recovery', icon: 'self_improvement', title: 'Regeneration', badge: 'REGENERATION', color: '#8a88a8', kind: 'type' },
+  { id: 'endurance', icon: 'trending_flat', title: 'Ausdauer', badge: 'AUSDAUER', color: '#0090d0', kind: 'type' },
+  { id: 'sweetspot', icon: 'speed', title: 'Tempo & Sweet Spot', badge: 'TEMPO & SWEET SPOT', color: '#00be55', kind: 'type' },
+  { id: 'threshold', icon: 'show_chart', title: 'Schwelle', badge: 'SCHWELLE', color: '#f9c600', kind: 'type' },
+  { id: 'vo2', icon: 'bolt', title: 'VO2max & Sprint', badge: 'VO2MAX & SPRINT', color: '#e41f1f', kind: 'type' },
   // Nur manuell: wird nie automatisch vergeben, und diese Workouts erscheinen in keiner Dauer-Kategorie.
-  { id: 'other', title: 'Sonstige Workouts', badge: 'SONSTIGE', color: '#6b6e7e', kind: 'type' },
+  { id: 'other', icon: 'folder_open', title: 'Sonstige Workouts', badge: 'SONSTIGE', color: '#6b6e7e', kind: 'type' },
 ];
 const TYPE_IDS = new Set(TYPE_CATS.map((c) => c.id));
 const DURATION_IDS = new Set(DURATION_CATS.map((c) => c.id));
