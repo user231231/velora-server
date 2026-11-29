@@ -396,6 +396,10 @@ test('Trainingspläne: Textimport, Anlegen, Fortschritt je Nutzer', async () => 
   const ws = (await call('GET', '/api/workouts')).data;
   const a = ws[0], b = ws[1];
   const txt = `# Woche 1\n${a.name}\n  ${b.name.toUpperCase()} | locker bleiben\n\nGibt es nicht xyz\n# Woche 2\n1. ${a.name}\n`;
+  const parsed = (await call('POST', '/api/plans/parse', { text: `Name: Mein Plan\nBeschreibung: Vier Wochen Aufbau\n${txt}` })).data;
+  assert.equal(parsed.name, 'Mein Plan');
+  assert.equal(parsed.description, 'Vier Wochen Aufbau');
+  assert.equal(parsed.entries.length, 4);
   const prev = (await call('POST', '/api/plans/parse', { text: txt })).data.entries;
   assert.equal(prev.length, 4);
   assert.equal(prev[0].section, 'Woche 1');

@@ -443,9 +443,18 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
     const list = workouts();
     const entries = [];
     let section = '';
+    let planName = '';
+    let planDesc = '';
     for (const raw of textIn.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line) continue;
+      // Kopfzeilen vor dem ersten Workout: "Name: …" / "Beschreibung: …"
+      const head = !entries.length && /^(name|plan|beschreibung)\s*:\s*(.*)$/i.exec(line);
+      if (head) {
+        if (head[1].toLowerCase() === 'beschreibung') planDesc = head[2].trim().slice(0, 500);
+        else planName = head[2].trim().slice(0, 80);
+        continue;
+      }
       if (line.startsWith('#')) { section = line.replace(/^#+\s*/, '').slice(0, 60); continue; }
       const [namePart, ...rest] = line.split(/\s+\|\s+/);
       const name = namePart.trim();
@@ -460,7 +469,7 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true }) {
       });
       if (entries.length > 500) throw new HttpError(400, 'Zu viele Zeilen (höchstens 500)');
     }
-    return { entries };
+    return { name: planName, description: planDesc, entries };
   });
   const cleanPlan = (body, id) => {
     const name = text(body && body.name, 'Name', 80);

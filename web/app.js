@@ -792,7 +792,7 @@ function renderPlans() {
     }).join('')}</div>` : '<div class="card muted">Noch keine Pläne. Lege einen an oder importiere eine Textliste.</div>'}`;
   document.querySelectorAll('[data-plan]').forEach((t) => (t.onclick = () => { state.selPlan = t.dataset.plan; render(); }));
   $('#newP').onclick = () => { state.planEd = { id: null, name: 'Neuer Plan', description: '', entries: [] }; render(); };
-  $('#impP').onclick = () => { state.planImp = { text: '', name: '', rows: null }; render(); };
+  $('#impP').onclick = () => { state.planImp = { text: '', name: '', desc: '', rows: null }; render(); };
 }
 
 function renderPlanDetail(pl) {
@@ -900,9 +900,12 @@ function renderPlanEditor() {
   });
 }
 
-const PLAN_FORMAT_HELP = `Pro Zeile ein Workout, in der gewünschten Reihenfolge. Der Name muss zu einem vorhandenen Workout passen (Groß-/Kleinschreibung egal).
+const PLAN_FORMAT_HELP = `Optional am Anfang: "Name: …" und "Beschreibung: …" für den Plan.
+Danach pro Zeile ein Workout, in der gewünschten Reihenfolge. Der Name muss zu einem vorhandenen Workout passen (Groß-/Kleinschreibung egal).
 Mit " | " kannst du eine Notiz anhängen. Zeilen mit # setzen einen Abschnitt (z. B. # Woche 1), Leerzeilen werden ignoriert.
 
+Name: Aufbau 4 Wochen
+Beschreibung: Zwei harte Einheiten pro Woche
 # Woche 1
 Anaerobic Capacity 1min
 Easy Spin | locker bleiben
@@ -918,6 +921,7 @@ function renderPlanImport() {
     <pre class="muted" style="white-space:pre-wrap;font-size:13px">${esc(PLAN_FORMAT_HELP)}</pre>
     <div class="row"><input id="iName" value="${esc(im.name)}" placeholder="Name des Plans" style="flex:1;min-width:200px">
       <button class="ghost" id="iFile">Textdatei wählen</button><input type="file" id="iFileIn" accept=".txt,.csv,.md,text/plain" hidden></div>
+    <div class="row"><input id="iDesc" value="${esc(im.desc || '')}" placeholder="Kurze Beschreibung (optional)" style="flex:1;min-width:200px"></div>
     <textarea id="iText" rows="10" style="width:100%" placeholder="Hier die Liste einfügen …">${esc(im.text)}</textarea>
     <div class="row"><button class="primary" id="iCheck">Prüfen</button><button class="ghost" id="iCancel">Abbrechen</button></div>
     ${rows ? `<h3>Vorschau</h3>
@@ -933,7 +937,7 @@ function renderPlanImport() {
         <span class="chip">${r.skip ? 'übersprungen' : r.match === 'exact' ? 'passt' : r.match === 'fuzzy' ? 'ähnlich' : r.match === 'ambiguous' ? 'mehrere' : 'kein Treffer'}</span>
         <label><input type="checkbox" class="rSkip" ${r.skip ? 'checked' : ''}> überspringen</label></div>`).join('')}</div>
       <div class="row"><button class="primary" id="iSave">Plan anlegen (${rows.filter((r) => r.workoutId && !r.skip).length} Workouts)</button></div>` : ''}</div>`;
-  const readTop = () => { im.name = $('#iName').value; im.text = $('#iText').value; };
+  const readTop = () => { im.name = $('#iName').value; im.desc = $('#iDesc').value; im.text = $('#iText').value; };
   $('#iCancel').onclick = () => { state.planImp = null; render(); };
   $('#iFile').onclick = () => $('#iFileIn').click();
   $('#iFileIn').onchange = guard(async (e) => {
@@ -943,7 +947,10 @@ function renderPlanImport() {
   $('#iCheck').onclick = guard(async () => {
     readTop();
     if (!im.text.trim()) throw new Error('Bitte eine Liste einfügen');
-    im.rows = (await api('POST', '/api/plans/parse', { text: im.text })).entries;
+    const parsed = await api('POST', '/api/plans/parse', { text: im.text });
+    if (parsed.name) im.name = parsed.name; // Angaben aus der Datei haben Vorrang vor dem Dateinamen
+    if (parsed.description) im.desc = parsed.description;
+    im.rows = parsed.entries;
     render();
   });
   document.querySelectorAll('[data-r]').forEach((row) => {
@@ -957,7 +964,7 @@ function renderPlanImport() {
     if (!name) throw new Error('Bitte einen Namen für den Plan eingeben');
     const entries = rows.filter((r) => r.workoutId && !r.skip).map((r) => ({ workoutId: r.workoutId, note: r.note, section: r.section }));
     if (!entries.length) throw new Error('Kein Workout zugeordnet');
-    const saved = await api('POST', '/api/plans', { name, description: '', entries });
+    const saved = await api('POST', '/api/plans', { name, description: (im.desc || '').trim(), entries });
     state.planImp = null; state.selPlan = saved.id; await reloadPlans(); toast(`Plan mit ${entries.length} Workouts angelegt`); render();
   });
 }
