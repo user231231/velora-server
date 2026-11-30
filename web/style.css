@@ -80,7 +80,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 .tile .tb.pb { flex-direction: column; gap: 6px; }
 .tile .tb.pb small { font-weight: 600; font-size: 13px; opacity: .9; }
-.phead { background: #b08800; color: #fff; border-radius: 12px; padding: 16px 18px; margin: 6px 0 10px; }
+.phead { background: #3b4f7a; color: #fff; border-radius: 12px; padding: 16px 18px; margin: 6px 0 10px; }
 .phead h2 { margin: 0; font-size: 28px; }
 .psub { font-weight: 600; margin-top: 4px; }
 .ptags { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }

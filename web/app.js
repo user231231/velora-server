@@ -809,7 +809,7 @@ function renderPlans() {
       const done = planDone(p).size;
       const active = state.progress.active === p.id;
       return `<div class="tile" data-plan="${esc(p.id)}">
-        <div class="tb pb" style="background:${active ? '#2979ff' : '#b08800'}"><span style="font-size:20px">${esc(p.name)}</span>${p.subtitle ? `<small>${esc(p.subtitle)}</small>` : ''}</div>
+        <div class="tb pb" style="background:${active ? '#2979ff' : '#3b4f7a'}"><span style="font-size:20px">${esc(p.name)}</span>${p.subtitle ? `<small>${esc(p.subtitle)}</small>` : ''}</div>
         <div class="tt">${planChips(p)}<b>${p.entries.length} Workouts · ${fmtDur(p.seconds)}</b>
           <span>${done} von ${p.entries.length} erledigt${active ? ' · aktiv' : ''}</span></div></div>`;
     }).join('')}</div>` : '<div class="card muted">Noch keine Pläne. Lege einen an oder importiere eine Textliste.</div>'}`;
