@@ -252,6 +252,10 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true, github = 
     if (body.riderKg !== undefined) user.riderKg = num(body.riderKg, 30, 200, 'Körpergewicht');
     if (body.bikeKg !== undefined) user.bikeKg = num(body.bikeKg, 5, 30, 'Radgewicht');
     if (body.gradeFactor !== undefined) user.gradeFactor = num(body.gradeFactor, 0.1, 1, 'Steigungsfaktor');
+    if (body.restingHr !== undefined) {
+      if (body.restingHr === null || body.restingHr === '') delete user.restingHr;
+      else user.restingHr = Math.round(num(body.restingHr, 30, 120, 'Ruhepuls'));
+    }
     if (body.icon !== undefined) {
       if (!ICONS.includes(body.icon)) throw new HttpError(400, 'Unbekanntes Icon');
       user.icon = body.icon;
