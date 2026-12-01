@@ -448,3 +448,23 @@ test('Trainingspläne: Textimport, Anlegen, Fortschritt je Nutzer', async () => 
   assert.equal((await call('GET', `/api/users/${u1}/plan-progress`)).data.active, null);
   assert.equal((await call('DELETE', `/api/plans/${plan.id}`)).status, 404);
 });
+
+test('Erfolge: Abgleich vereinigt Einheiten und Vergaben, nichts wird entzogen', async () => {
+  const uid = (await call('GET', '/api/users')).data[0].id;
+  const empty = (await call('GET', `/api/users/${uid}/achievements`)).data;
+  assert.deepEqual(empty.sessions, {});
+  const s1 = { id: 'dev1-1', startUtc: 1000, dauerS: 1800 };
+  const a1 = { id: 'START-01', tier: 1, date: '2026-12-01' };
+  let r = (await call('POST', `/api/users/${uid}/achievements`, { sessions: { 'dev1-1': s1 }, awards: { 'START-01#1': a1 }, shown: ['START-01#1'], ftpEvents: [{ t: 1, ftp: 200, source: 'manuell' }], catalogVersion: 1 })).data;
+  assert.equal(Object.keys(r.sessions).length, 1);
+  // zweites Gerät: andere Einheit, versucht die erste zu überschreiben
+  r = (await call('POST', `/api/users/${uid}/achievements`, { sessions: { 'dev1-1': { id: 'dev1-1', dauerS: 5 }, 'dev2-1': { id: 'dev2-1', startUtc: 2000 } }, awards: { 'START-02#1': { id: 'START-02', tier: 1 } }, ftpEvents: [{ t: 1, ftp: 200, source: 'manuell' }, { t: 5, ftp: 210, source: 'test' }] })).data;
+  assert.equal(Object.keys(r.sessions).length, 2);
+  assert.equal(r.sessions['dev1-1'].dauerS, 1800);
+  assert.deepEqual(Object.keys(r.awards).sort(), ['START-01#1', 'START-02#1']);
+  assert.equal(r.ftpEvents.length, 2);
+  // Wiederholung ist idempotent
+  r = (await call('POST', `/api/users/${uid}/achievements`, { sessions: { 'dev1-1': s1 }, awards: { 'START-01#1': a1 } })).data;
+  assert.equal(Object.keys(r.sessions).length, 2);
+  assert.equal((await call('POST', `/api/users/nope/achievements`, {})).status, 404);
+});

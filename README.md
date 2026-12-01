@@ -50,3 +50,7 @@ Ein Plan ist eine geordnete Abfolge vorhandener Workouts (`plans.json`), für al
 API: `GET/POST /api/plans`, `PUT/DELETE /api/plans/:id` (Körper `{name, description, entries:[{workoutId, note, section}]}`), `POST /api/plans/parse` (Textliste → Vorschau mit Treffern), `GET /api/users/:id/plan-progress`, `PUT /api/users/:id/active-plan` (`{planId|null}`), `PUT /api/users/:id/plan-progress/:planId/:entryId` (`{done}`), `DELETE /api/users/:id/plan-progress/:planId`.
 
 Textformat für den Import: optional am Anfang Kopfzeilen `Name:`, `Untertitel:`, `Beschreibung:`, `Tags:` (mit Komma getrennt), `Stufe:`, `Wochen:`, `Stunden pro Woche:` (werden in die Felder übernommen; Pläne speichern `subtitle`, `tags`, `level`, `weeks`, `hoursPerWeek`), danach pro Zeile ein Workout-Name, optional ` | Notiz`; Zeilen mit `#` setzen einen Abschnitt (z. B. `# Woche 1`), Leerzeilen werden ignoriert. Die Weboberfläche zeigt vor dem Anlegen eine Vorschau, in der Zeilen ohne Treffer zugeordnet oder übersprungen werden können.
+
+## Erfolge und Level
+
+Die App berechnet Erfolge und Level selbst aus den Einheiten und gleicht sie über das NAS zwischen Geräten ab. Der Server vereinigt nur: `GET /api/users/:id/achievements` liefert den Stand, `POST` mit `{sessions, awards, shown, ftpEvents, catalogVersion}` führt ihn mit dem gespeicherten zusammen und gibt das Ergebnis zurück. Einheiten und Vergaben werden nie überschrieben oder entzogen. Ablage: `data/achievements/<nutzer>.json`, beim Löschen eines Nutzers wird die Datei mit entfernt.

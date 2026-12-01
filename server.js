@@ -268,6 +268,7 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true, github = 
     if (list.length <= 1) throw new HttpError(400, 'Der letzte Nutzer kann nicht gelöscht werden');
     writeJson(file('users.json'), list.filter((u) => u.id !== params.id));
     fs.rmSync(path.join(dirs.rides, params.id), { recursive: true, force: true });
+    fs.rmSync(path.join(dataDir, 'achievements', `${params.id}.json`), { force: true });
     const pr = progress();
     if (pr[params.id]) { delete pr[params.id]; writeJson(file('planprogress.json'), pr); }
     return { ok: true };
@@ -781,6 +782,40 @@ function createApp({ dataDir, webDir, brouterUrl, seedExamples = true, github = 
     fs.rmSync(`${base}.json`, { force: true });
     fs.rmSync(`${base}.fit`, { force: true });
     return { ok: true };
+  });
+
+  // Erfolge: Die App wertet lokal aus und gleicht hier ab. Der Server vereinigt nur (Union), er bewertet nicht neu.
+  // Zustand je Nutzer: Einheiten-Kennzahlen (nach session_id), Vergaben (nach Schlüssel), angezeigte Meldungen, FTP-Ereignisse.
+  const achFile = (uid) => path.join(dataDir, 'achievements', `${checkId(uid)}.json`);
+  const emptyAch = () => ({ sessions: {}, awards: {}, shown: [], ftpEvents: [], catalogVersion: 0 });
+  const readAch = (uid) => ({ ...emptyAch(), ...readJson(achFile(uid), {}) });
+  route('GET', '/api/users/:id/achievements', ({ params }) => {
+    findUser(checkId(params.id));
+    return readAch(params.id);
+  });
+  route('POST', '/api/users/:id/achievements', ({ params, body }) => {
+    findUser(checkId(params.id));
+    const st = readAch(params.id);
+    const b = body && typeof body === 'object' ? body : {};
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    for (const [id, s] of Object.entries(obj(b.sessions))) {
+      if (ID_RE.test(id) && s && typeof s === 'object' && !st.sessions[id]) st.sessions[id] = s; // Einheiten ändern sich nie
+    }
+    for (const [key, a] of Object.entries(obj(b.awards))) {
+      if (typeof key === 'string' && key.length <= 120 && a && typeof a === 'object' && !st.awards[key]) st.awards[key] = a; // Vergaben werden nie entzogen
+    }
+    const shown = new Set(st.shown);
+    for (const k of Array.isArray(b.shown) ? b.shown : []) if (typeof k === 'string' && k.length <= 120) shown.add(k);
+    st.shown = [...shown];
+    const ev = new Map(st.ftpEvents.map((e) => [`${e.t}|${e.ftp}|${e.source}`, e]));
+    for (const e of Array.isArray(b.ftpEvents) ? b.ftpEvents : []) {
+      if (e && Number.isFinite(e.t) && Number.isFinite(e.ftp)) ev.set(`${e.t}|${e.ftp}|${e.source}`, { t: e.t, ftp: e.ftp, source: e.source === 'test' ? 'test' : 'manuell' });
+    }
+    st.ftpEvents = [...ev.values()].sort((x, y) => x.t - y.t);
+    if (Number.isFinite(b.catalogVersion)) st.catalogVersion = Math.max(st.catalogVersion, b.catalogVersion);
+    fs.mkdirSync(path.dirname(achFile(params.id)), { recursive: true });
+    writeJson(achFile(params.id), st);
+    return st;
   });
 
   // ---- HTTP ----
